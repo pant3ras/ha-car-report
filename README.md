@@ -6,7 +6,7 @@ Track several cars in Home Assistant:
 - **Costs**: fuel, charging and service spending, price per litre / kWh
 - **Service and repair history**: service, repair, tyres, inspection, other, with next-due date or km
 - **Documents**: RCA, Casco, ITP, Rovinieta. Days left, plus reminders before expiry
-- **Dashboard card** to add entries and see history
+- **Dashboard card** to add, edit and delete entries and see history
 
 ## Install (HACS, HA OS)
 
@@ -44,21 +44,22 @@ Change these later via *Configure* on the car.
 
 ## Services (`car_report`)
 
-All take `entry_id` (the car). The dashboard card calls them for you.
+All take `entry_id` (the car). The dashboard card calls them for you. Item ids for `update_entry` and `remove_entry` come from the `car_report/data` WebSocket command; in the card, use ✎ and ✕ on a row.
 
 - `add_odometer`: `odometer`, optional `date`, `notes`
 - `add_fuel`: `odometer`, `liters`, `cost`, `full_tank` (default on), optional `date`, `notes`
 - `add_charge`: `odometer`, `kwh`, `cost`, optional `date`, `notes`
 - `add_service`: `description`, `category`, optional `odometer`, `cost`, `date`, `next_due_date`, `next_due_odometer`, `notes`
 - `add_document`: `doc_type` (`rca`, `casco`, `itp`, `rovinieta`), `expiry_date`, optional `start_date`, `cost`, `provider`, `policy_number`, `notes`
-- `remove_entry`: `log` (`odometer`, `fuel`, `charge`, `service`, `documents`), `item_id`
+- `update_entry`: `log` (`odometer`, `fuel`, `charge`, `service`, `documents`), `item_id`, plus only the fields to change, named as in that log's add service. An empty value clears an optional field. The entry is checked like a new one.
+- `remove_entry`: `log`, `item_id`
 - `check_reminders`: optional `entry_id`
 
 ## How consumption is calculated
 
 - Fuel: a *full tank* fill closes a segment. Litres from partial fills before it are added to that segment. Consumption = litres ÷ km since the last full fill. The first full fill is the baseline.
 - Charging: each session is treated as a full charge. Consumption = kWh ÷ km since the previous session.
-- Odometer readings must not go lower than the latest reading. Enter fuel and charging entries in date order. To fix a mistake, remove the wrong entry first.
+- A new odometer, fuel or charging reading must not be lower than the latest reading. An edited one must fit between the readings dated before and after it; service entries are not counted, since their odometer is often approximate. To fix a mistake, edit the entry (✎) or remove it.
 
 ## Known limits (first version)
 
@@ -67,6 +68,7 @@ All take `entry_id` (the car). The dashboard card calls them for you.
 - Documents are entered by hand. No PDF or photo import.
 - Only the latest document of each type counts as active.
 - The card is plain JavaScript and has no unit tests in the browser.
+- The card shows and takes dates in the order set in your Home Assistant profile (*Profile → Date format*): dd/mm/yyyy, unless it says month-day-year or year-month-day. 📅 opens the browser's date picker, which uses the browser's own language.
 - The card reloads by itself when one of the car's sensors changes, or when the page is shown again. It waits while you are filling in a form. An entry that changes no sensor (for example an older document) shows after ⟳.
 
 ## Development

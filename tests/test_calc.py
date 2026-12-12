@@ -80,6 +80,23 @@ class MiscTests(unittest.TestCase):
         self.assertEqual(calc.current_odometer([{"odometer": 10}, {"odometer": 99.5}]), 99.5)
         self.assertIsNone(calc.current_odometer([]))
 
+    def test_odometer_bounds(self):
+        readings = [
+            {"id": "a", "date": "2026-01-01", "odometer": 1000},
+            {"id": "b", "date": "2026-02-01", "odometer": 1500},
+            {"id": "c", "date": "2026-02-01", "odometer": 1600},
+            {"id": "d", "date": "2026-03-01", "odometer": 2000},
+            {"id": "e", "date": "2026-04-01", "odometer": None},
+        ]
+        # Between the January and March readings; same-day readings don't count.
+        self.assertEqual(calc.odometer_bounds(readings, "2026-02-01"), (1000.0, 2000.0))
+        self.assertEqual(calc.odometer_bounds(readings, "2026-02-15"), (1600.0, 2000.0))
+        self.assertEqual(calc.odometer_bounds(readings, "2025-12-01"), (None, 1000.0))
+        self.assertEqual(calc.odometer_bounds(readings, "2026-05-01"), (2000.0, None))
+        # The entry being edited does not limit itself.
+        self.assertEqual(calc.odometer_bounds(readings, "2026-03-01", exclude_id="d"), (1600.0, None))
+        self.assertEqual(calc.odometer_bounds([], "2026-01-01"), (None, None))
+
     def test_units(self):
         self.assertEqual(calc.km_to_display(160.9344, "mi"), 100.0)
         self.assertEqual(calc.km_to_display(100, "km"), 100.0)

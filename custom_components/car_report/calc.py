@@ -97,6 +97,27 @@ def current_odometer(readings: Iterable[dict]) -> float | None:
     return max(values) if values else None
 
 
+def odometer_bounds(
+    readings: Iterable[dict], day: str, exclude_id: str | None = None
+) -> tuple[float | None, float | None]:
+    """Lowest and highest odometer a reading dated `day` (ISO) can have.
+
+    Not below any earlier reading and not above any later one. Readings on the same
+    day do not limit it. None means no limit on that side.
+    """
+    low: float | None = None
+    high: float | None = None
+    for r in readings:
+        if r.get("id") == exclude_id or r.get("odometer") is None or not r.get("date"):
+            continue
+        km = float(r["odometer"])
+        if r["date"] < day:
+            low = km if low is None else max(low, km)
+        elif r["date"] > day:
+            high = km if high is None else min(high, km)
+    return low, high
+
+
 def days_until(expiry: date, today: date) -> int:
     return (expiry - today).days
 

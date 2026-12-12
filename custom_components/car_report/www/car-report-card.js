@@ -3,6 +3,9 @@
  * Lovelace config:
  *   type: custom:car-report-card
  *   entry_id: <optional, the car's entry id; if omitted a car picker is shown>
+ *
+ * Each table row has ✎ (edit the entry in the form above the table) and ✕ (delete).
+ * Dates follow the Home Assistant profile's date format, dd/mm/yyyy by default.
  */
 
 const DOC_LABELS = { rca: "RCA", casco: "Casco", itp: "ITP", rovinieta: "Rovinieta" };
@@ -27,6 +30,45 @@ function localToday() {
   const d = new Date();
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
   return d.toISOString().slice(0, 10);
+}
+
+// Dates are stored as YYYY-MM-DD. They are shown and typed in the order of the user's
+// Home Assistant profile (Profile → Date format): day/month/year, unless it says
+// month-day-year or year-month-day.
+let dateOrder = "DMY";
+
+function setDateOrder(locale) {
+  const f = locale && locale.date_format;
+  dateOrder = f === "MDY" || f === "YMD" ? f : "DMY";
+}
+
+function datePlaceholder() {
+  return { DMY: "dd/mm/yyyy", MDY: "mm/dd/yyyy", YMD: "yyyy-mm-dd" }[dateOrder];
+}
+
+function fmtDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  if (!m) return iso || "";
+  const [, y, mo, d] = m;
+  if (dateOrder === "MDY") return `${mo}/${d}/${y}`;
+  if (dateOrder === "YMD") return `${y}-${mo}-${d}`;
+  return `${d}/${mo}/${y}`;
+}
+
+// A typed date as YYYY-MM-DD, or null. Accepts / . - or spaces between the parts.
+function parseDate(text) {
+  const parts = String(text || "").trim().split(/[/.\-\s]+/);
+  if (parts.length !== 3) return null;
+  let y, mo, d;
+  if (dateOrder === "YMD") [y, mo, d] = parts;
+  else if (dateOrder === "MDY") [mo, d, y] = parts;
+  else [d, mo, y] = parts;
+  if (!/^\d{4}$/.test(y) || !/^\d{1,2}$/.test(mo) || !/^\d{1,2}$/.test(d)) return null;
+  const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+  if (dt.getUTCFullYear() !== Number(y) || dt.getUTCMonth() !== Number(mo) - 1 || dt.getUTCDate() !== Number(d)) {
+    return null;
+  }
+  return `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
 }
 
 function daysBetween(fromIso, toIso) {
@@ -64,32 +106,67 @@ function fieldHtml(f) {
   }
   if (f.type === "select") {
     const opts = f.options
-      .map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`)
+      .map(([value, label]) => `<option value="${esc(value)}" ${value === f.value ? "selected" : ""}>${esc(label)}</option>`)
       .join("");
     return `<label>${esc(f.label)}<select name="${esc(f.name)}">${opts}</select></label>`;
   }
+  const hasValue = f.value !== undefined && f.value !== null && f.value !== "";
+  if (f.type === "date") {
+    // A text field in the profile's date order, plus 📅 for the browser's own date picker
+    // (whose display format follows the browser's language, not Home Assistant's).
+    return `<label>${esc(f.label)}<span class="date-field">` +
+      `<input type="text" name="${esc(f.name)}" data-date autocomplete="off" placeholder="${datePlaceholder()}" ` +
+      `${f.required ? "required" : ""} value="${hasValue ? esc(fmtDate(f.value)) : ""}">` +
+      `<button type="button" class="pick" title="Pick a date">📅</button>` +
+      `<input type="date" class="native" tabindex="-1" aria-hidden="true"></span></label>`;
+  }
   const attrs = [
     f.required ? "required" : "",
+    f.calc ? `data-calc="${f.calc}"` : "",
     f.type === "number" ? 'step="any"' : "",
     f.min !== undefined ? `min="${f.min}"` : "",
-    f.value !== undefined ? `value="${esc(f.value)}"` : "",
+    hasValue ? `value="${esc(f.value)}"` : "",
     f.placeholder ? `placeholder="${esc(f.placeholder)}"` : "",
   ].join(" ");
   return `<label>${esc(f.label)}<input type="${f.type}" name="${esc(f.name)}" ${attrs}></label>`;
 }
 
-function formHtml(service, fields, submitLabel = "Save") {
-  return `<form class="form" data-service="${esc(service)}">${fields.map(fieldHtml).join("")}` +
-    `<button type="submit" class="primary">${esc(submitLabel)}</button></form>`;
+// With `editing` (the entry being changed) the form updates that entry instead of adding one.
+// Unit price of a fuel or charging entry, or of the latest one in a log (newest first).
+function unitPrice(item) {
+  if (!item || !(item.quantity > 0) || item.cost == null) return undefined;
+  return Math.round((item.cost / item.quantity) * 10000) / 10000;
 }
 
-function tableHtml(log, columns, items) {
+// Quantity, price and total cost fields of the fuel and charging forms. The price has no
+// name, so it is not sent: the service stores the total cost.
+function costFields(qtyName, qtyLabel, unit, currency, e, latest) {
+  return [
+    field(qtyName, qtyLabel, "number", { required: true, min: 0, calc: "qty", value: e && e.quantity }),
+    field("", `Price (${currency}/${unit})`, "number", { min: 0, calc: "price", value: unitPrice(e || latest) }),
+    field("cost", `Total cost (${currency})`, "number", { required: true, min: 0, calc: "total", value: e && e.cost }),
+  ];
+}
+
+function formHtml(service, fields, submitLabel = "Save", editing = null) {
+  const when = editing ? fmtDate(editing.date || editing.expiry || "") : "";
+  const note = editing ? `<p class="edit-note">Editing the entry ${when ? `of ${esc(when)}` : ""}</p>` : "";
+  const buttons = editing
+    ? `<button type="submit" class="primary">Update</button><button type="button" class="cancel" data-cancel>Cancel</button>`
+    : `<button type="submit" class="primary">${esc(submitLabel)}</button>`;
+  return `<form class="form ${editing ? "editing" : ""}" data-service="${esc(service)}" ${editing ? "data-edit" : ""}>` +
+    `${note}${fields.map(fieldHtml).join("")}${buttons}</form>`;
+}
+
+function tableHtml(log, columns, items, editingId = null) {
   if (!items.length) return `<p class="muted">Nothing recorded yet.</p>`;
   const head = columns.map((c) => `<th>${esc(c.h)}</th>`).join("") + "<th></th>";
   const rows = items
     .map((item) => {
       const cells = columns.map((c) => `<td>${c.f(item)}</td>`).join("");
-      return `<tr>${cells}<td><button class="danger" data-log="${esc(log)}" data-remove="${esc(item.id)}" title="Delete">✕</button></td></tr>`;
+      return `<tr class="${item.id === editingId ? "editing" : ""}">${cells}<td class="actions">` +
+        `<button class="edit" data-log="${esc(log)}" data-edit="${esc(item.id)}" title="Edit">✎</button>` +
+        `<button class="danger" data-log="${esc(log)}" data-remove="${esc(item.id)}" title="Delete">✕</button></td></tr>`;
     })
     .join("");
   return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -100,6 +177,7 @@ class CarReportCard extends HTMLElement {
     this._config = config || {};
     this._entryId = this._config.entry_id || null;
     this._tab = "overview";
+    this._edit = null; // { log, id } of the entry shown in the form for editing
     this._cars = null;
     this._loadingCars = false;
     this._data = null;
@@ -107,7 +185,10 @@ class CarReportCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    const order = dateOrder;
+    setDateOrder(hass.locale);
     if (!this._root) this._init();
+    else if (order !== dateOrder && this._data && !this._busy()) this._render();
     if (!this._cars && !this._loadingCars) this._loadCars();
     else this._watch();
   }
@@ -168,6 +249,16 @@ class CarReportCard extends HTMLElement {
         #status.ok { color: var(--success-color, green); }
         .entry-id { font-size: 0.8em; margin: -8px 0 12px; }
         .entry-id code { user-select: all; }
+        .date-field { position: relative; display: flex; gap: 4px; }
+        .date-field input[type="text"] { flex: 1; min-width: 0; }
+        .date-field .native { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+        button.pick, button.cancel { background: none; border: 1px solid var(--divider-color); border-radius: 6px; padding: 4px 8px; cursor: pointer; color: inherit; font: inherit; }
+        button.cancel { border-radius: 8px; padding: 8px 14px; }
+        .form.editing { border: 1px solid var(--primary-color); border-radius: 10px; padding: 8px; }
+        .edit-note { grid-column: 1 / -1; margin: 0; color: var(--primary-color); font-weight: 600; }
+        td.actions { white-space: nowrap; }
+        button.edit { background: none; border: none; color: var(--primary-color); cursor: pointer; font: inherit; }
+        tr.editing td { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); }
       </style>
       <ha-card>
         <div class="wrap">
@@ -184,6 +275,7 @@ class CarReportCard extends HTMLElement {
     const root = this._root;
     root.getElementById("car").addEventListener("change", (e) => {
       this._entryId = e.target.value;
+      this._edit = null;
       this._load();
     });
     root.getElementById("refresh").addEventListener("click", () => this._load());
@@ -191,10 +283,93 @@ class CarReportCard extends HTMLElement {
       const btn = e.target.closest("button[data-tab]");
       if (!btn) return;
       this._tab = btn.dataset.tab;
+      this._edit = null;
       this._render();
     });
-    root.getElementById("content").addEventListener("submit", (e) => this._onSubmit(e));
-    root.getElementById("content").addEventListener("click", (e) => this._onRemove(e));
+    const content = root.getElementById("content");
+    content.addEventListener("submit", (e) => this._onSubmit(e));
+    content.addEventListener("click", (e) => this._onClick(e));
+    content.addEventListener("change", (e) => this._onChange(e));
+    content.addEventListener("input", (e) => this._onCostInput(e));
+  }
+
+  // Quantity × price = total cost. Typing the quantity or the price fills in the total;
+  // typing the total (e.g. from a receipt) works out the price instead.
+  _onCostInput(e) {
+    const role = e.target.dataset && e.target.dataset.calc;
+    if (!role) return;
+    const form = e.target.closest("form");
+    const input = (r) => form.querySelector(`[data-calc="${r}"]`);
+    const value = (r) => {
+      const v = input(r).value.trim();
+      return v === "" ? null : Number(v);
+    };
+    const qty = value("qty");
+    const price = value("price");
+    const total = value("total");
+    const setTotal = () => { input("total").value = (Math.round(qty * price * 100) / 100).toFixed(2); };
+    const setPrice = () => { input("price").value = String(Math.round((total / qty) * 10000) / 10000); };
+    if (!(qty > 0)) return;
+    if (role === "total") {
+      if (total !== null) setPrice();
+    } else if (role === "price") {
+      if (price !== null) setTotal();
+    } else if (price !== null) {
+      setTotal();
+    } else if (total !== null) {
+      setPrice();
+    }
+  }
+
+  _onClick(e) {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    if (btn.dataset.edit) {
+      this._startEdit(btn.dataset.log, btn.dataset.edit);
+    } else if (btn.hasAttribute("data-cancel")) {
+      this._edit = null;
+      this._setStatus("");
+      this._render();
+      this._maybeReload();
+    } else if (btn.classList.contains("pick")) {
+      this._openPicker(btn);
+    } else if (btn.dataset.remove) {
+      this._onRemove(btn);
+    }
+  }
+
+  _startEdit(log, id) {
+    this._edit = { log, id };
+    this._setStatus("");
+    this._render();
+    const form = this._root.querySelector("form[data-edit]");
+    if (!form) return;
+    form.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const first = form.querySelector("input:not(.native), select");
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  _openPicker(btn) {
+    const wrap = btn.closest(".date-field");
+    const text = wrap.querySelector("input[data-date]");
+    const native = wrap.querySelector("input.native");
+    native.value = parseDate(text.value) || "";
+    try {
+      native.showPicker();
+    } catch (err) {
+      text.focus(); // No picker in this browser: type the date.
+    }
+  }
+
+  _onChange(e) {
+    const el = e.target;
+    if (el.classList.contains("native")) {
+      const text = el.closest(".date-field").querySelector("input[data-date]");
+      if (el.value) text.value = fmtDate(el.value);
+    } else if (el.dataset && el.dataset.date !== undefined) {
+      const iso = parseDate(el.value);
+      if (iso) el.value = fmtDate(iso); // tidy 1.2.2027 into 01/02/2027
+    }
   }
 
   async _loadCars() {
@@ -292,7 +467,18 @@ class CarReportCard extends HTMLElement {
   _busy() {
     const active = this._root.activeElement;
     if (active && active.closest && active.closest("form")) return true;
-    return Array.prototype.some.call(this._root.querySelectorAll("form input, form select"), isDirty);
+    // Not the hidden date pickers: their value only mirrors the text field.
+    return Array.prototype.some.call(this._root.querySelectorAll("form input:not(.native), form select"), isDirty);
+  }
+
+  // The entry being edited in this log, or null.
+  _editItem(log) {
+    if (!this._edit || this._edit.log !== log) return null;
+    return (this._data.logs[log] || []).find((i) => i.id === this._edit.id) || null;
+  }
+
+  _editId(log) {
+    return this._edit && this._edit.log === log ? this._edit.id : null;
   }
 
   _tabs() {
@@ -308,6 +494,8 @@ class CarReportCard extends HTMLElement {
     if (!this._data) return;
     const tabs = this._tabs();
     if (!tabs.some(([key]) => key === this._tab)) this._tab = "overview";
+    // The entry being edited was deleted meanwhile (here or on another device).
+    if (this._edit && !this._editItem(this._edit.log)) this._edit = null;
 
     this._root.getElementById("tabs").innerHTML = tabs
       .map(([key, label]) => `<button data-tab="${key}" class="${key === this._tab ? "active" : ""}">${esc(label)}</button>`)
@@ -355,31 +543,35 @@ class CarReportCard extends HTMLElement {
     tiles.push(
       tile(
         "Next service",
-        s.next_service_date || (s.next_service_km !== null ? `at ${num(s.next_service_km, 0)} ${this._unit}` : "—")
+        s.next_service_date
+          ? fmtDate(s.next_service_date)
+          : s.next_service_km !== null ? `at ${num(s.next_service_km, 0)} ${this._unit}` : "—"
       )
     );
 
     const docTiles = Object.entries(s.documents).map(([key, d]) => {
       const label = DOC_LABELS[key] || key;
       if (!d.expiry) return tile(label, "not recorded", false);
-      const value = `${d.expiry} · ${d.days_left} d`;
+      const value = `${fmtDate(d.expiry)} · ${d.days_left} d`;
       return tile(label, value, d.expiring);
     });
 
+    const e = this._editItem("odometer");
     const odometerForm = formHtml("add_odometer", [
-      field("odometer", `Odometer (${this._unit})`, "number", { required: true, min: 0 }),
-      field("date", "Date", "date", { value: localToday() }),
-      field("notes", "Notes", "text"),
-    ], "Add reading");
+      field("odometer", `Odometer (${this._unit})`, "number", { required: true, min: 0, value: e && e.odometer }),
+      field("date", "Date", "date", { required: true, value: e ? e.date : localToday() }),
+      field("notes", "Notes", "text", { value: e && e.notes }),
+    ], "Add reading", e);
 
     const odometerTable = tableHtml(
       "odometer",
       [
-        { h: "Date", f: (i) => esc(i.date) },
+        { h: "Date", f: (i) => esc(fmtDate(i.date)) },
         { h: `Odometer (${this._unit})`, f: (i) => num(i.odometer, 0) },
         { h: "Notes", f: (i) => esc(i.notes || "") },
       ],
-      this._data.logs.odometer
+      this._data.logs.odometer,
+      this._editId("odometer")
     );
 
     return `<h2>${esc(cfg.name)}</h2>
@@ -391,18 +583,18 @@ class CarReportCard extends HTMLElement {
 
   _fuel() {
     const cfg = this._data.config;
+    const e = this._editItem("fuel");
     const form = formHtml("add_fuel", [
-      field("date", "Date", "date", { value: localToday() }),
-      field("odometer", `Odometer (${this._unit})`, "number", { required: true, min: 0 }),
-      field("liters", "Litres", "number", { required: true, min: 0 }),
-      field("cost", `Total cost (${this._currency})`, "number", { required: true, min: 0 }),
-      { name: "full_tank", label: "Full tank", type: "checkbox", checked: true },
-      field("notes", "Notes", "text"),
-    ]);
+      field("date", "Date", "date", { required: true, value: e ? e.date : localToday() }),
+      field("odometer", `Odometer (${this._unit})`, "number", { required: true, min: 0, value: e && e.odometer }),
+      ...costFields("liters", "Litres", "L", this._currency, e, this._data.logs.fuel[0]),
+      { name: "full_tank", label: "Full tank", type: "checkbox", checked: e ? e.full !== false : true },
+      field("notes", "Notes", "text", { value: e && e.notes }),
+    ], "Save", e);
     const table = tableHtml(
       "fuel",
       [
-        { h: "Date", f: (i) => esc(i.date) },
+        { h: "Date", f: (i) => esc(fmtDate(i.date)) },
         { h: `Odometer (${this._unit})`, f: (i) => num(i.odometer, 0) },
         { h: "Litres", f: (i) => num(i.quantity, 2) },
         { h: `Cost (${this._currency})`, f: (i) => num(i.cost, 2) },
@@ -410,7 +602,8 @@ class CarReportCard extends HTMLElement {
         { h: "Full", f: (i) => (i.full ? "✓" : "—") },
         { h: "Notes", f: (i) => esc(i.notes || "") },
       ],
-      this._data.logs.fuel
+      this._data.logs.fuel,
+      this._editId("fuel")
     );
     return `<h2>Fuel · ${esc(cfg.name)}</h2>
       <div class="tiles">
@@ -423,24 +616,25 @@ class CarReportCard extends HTMLElement {
 
   _charge() {
     const cfg = this._data.config;
+    const e = this._editItem("charge");
     const form = formHtml("add_charge", [
-      field("date", "Date", "date", { value: localToday() }),
-      field("odometer", `Odometer (${this._unit})`, "number", { required: true, min: 0 }),
-      field("kwh", "kWh added", "number", { required: true, min: 0 }),
-      field("cost", `Total cost (${this._currency})`, "number", { required: true, min: 0 }),
-      field("notes", "Notes", "text"),
-    ]);
+      field("date", "Date", "date", { required: true, value: e ? e.date : localToday() }),
+      field("odometer", `Odometer (${this._unit})`, "number", { required: true, min: 0, value: e && e.odometer }),
+      ...costFields("kwh", "kWh added", "kWh", this._currency, e, this._data.logs.charge[0]),
+      field("notes", "Notes", "text", { value: e && e.notes }),
+    ], "Save", e);
     const table = tableHtml(
       "charge",
       [
-        { h: "Date", f: (i) => esc(i.date) },
+        { h: "Date", f: (i) => esc(fmtDate(i.date)) },
         { h: `Odometer (${this._unit})`, f: (i) => num(i.odometer, 0) },
         { h: "kWh", f: (i) => num(i.quantity, 2) },
         { h: `Cost (${this._currency})`, f: (i) => num(i.cost, 2) },
         { h: `${this._currency}/kWh`, f: (i) => (i.quantity > 0 ? num(i.cost / i.quantity, 3) : "—") },
         { h: "Notes", f: (i) => esc(i.notes || "") },
       ],
-      this._data.logs.charge
+      this._data.logs.charge,
+      this._editId("charge")
     );
     return `<h2>Charging · ${esc(cfg.name)}</h2>
       <div class="tiles">
@@ -452,28 +646,30 @@ class CarReportCard extends HTMLElement {
   }
 
   _service() {
+    const e = this._editItem("service");
     const form = formHtml("add_service", [
-      field("date", "Date", "date", { value: localToday() }),
-      field("description", "Description", "text", { required: true }),
-      { name: "category", label: "Category", type: "select", options: CATEGORY_LABELS },
-      field("odometer", `Odometer (${this._unit})`, "number", { min: 0 }),
-      field("cost", `Cost (${this._currency})`, "number", { min: 0 }),
-      field("next_due_date", "Next due date", "date"),
-      field("next_due_odometer", `Next due at (${this._unit})`, "number", { min: 0 }),
-      field("notes", "Notes", "text"),
-    ]);
+      field("date", "Date", "date", { required: true, value: e ? e.date : localToday() }),
+      field("description", "Description", "text", { required: true, value: e && e.description }),
+      { name: "category", label: "Category", type: "select", options: CATEGORY_LABELS, value: e ? e.category : "service" },
+      field("odometer", `Odometer (${this._unit})`, "number", { min: 0, value: e && e.odometer }),
+      field("cost", `Cost (${this._currency})`, "number", { min: 0, value: e && e.cost }),
+      field("next_due_date", "Next due date", "date", { value: e && e.next_due_date }),
+      field("next_due_odometer", `Next due at (${this._unit})`, "number", { min: 0, value: e && e.next_due_odometer }),
+      field("notes", "Notes", "text", { value: e && e.notes }),
+    ], "Save", e);
     const table = tableHtml(
       "service",
       [
-        { h: "Date", f: (i) => esc(i.date) },
+        { h: "Date", f: (i) => esc(fmtDate(i.date)) },
         { h: "Category", f: (i) => esc(i.category) },
         { h: "Description", f: (i) => esc(i.description) },
         { h: `Odometer (${this._unit})`, f: (i) => (i.odometer == null ? "—" : num(i.odometer, 0)) },
         { h: `Cost (${this._currency})`, f: (i) => num(i.cost, 2) },
-        { h: "Next due", f: (i) => esc([i.next_due_date, i.next_due_odometer != null ? num(i.next_due_odometer, 0) + " " + this._unit : null].filter(Boolean).join(" / ") || "—") },
+        { h: "Next due", f: (i) => esc([i.next_due_date ? fmtDate(i.next_due_date) : null, i.next_due_odometer != null ? num(i.next_due_odometer, 0) + " " + this._unit : null].filter(Boolean).join(" / ") || "—") },
         { h: "Notes", f: (i) => esc(i.notes || "") },
       ],
-      this._data.logs.service
+      this._data.logs.service,
+      this._editId("service")
     );
     return `<h2>Service and repairs · ${esc(this._data.config.name)}</h2>
       <div class="tiles">
@@ -489,30 +685,32 @@ class CarReportCard extends HTMLElement {
     const cards = Object.entries(s.documents).map(([key, d]) => {
       const label = DOC_LABELS[key] || key;
       if (!d.expiry) return tile(label, "not recorded", false);
-      return tile(label, `expires ${d.expiry}`, d.expiring, `${d.days_left} days left`);
+      return tile(label, `expires ${fmtDate(d.expiry)}`, d.expiring, `${d.days_left} days left`);
     });
+    const e = this._editItem("documents");
     const form = formHtml("add_document", [
-      { name: "doc_type", label: "Document", type: "select", options: DOC_OPTIONS },
-      field("start_date", "Start date", "date"),
-      field("expiry_date", "Expiry date", "date", { required: true }),
-      field("cost", `Cost (${this._currency})`, "number", { min: 0 }),
-      field("provider", "Provider", "text"),
-      field("policy_number", "Policy / reference no.", "text"),
-      field("notes", "Notes", "text"),
-    ], "Add document");
+      { name: "doc_type", label: "Document", type: "select", options: DOC_OPTIONS, value: e && e.doc_type },
+      field("start_date", "Start date", "date", { value: e && e.start_date }),
+      field("expiry_date", "Expiry date", "date", { required: true, value: e && e.expiry }),
+      field("cost", `Cost (${this._currency})`, "number", { min: 0, value: e && e.cost }),
+      field("provider", "Provider", "text", { value: e && e.provider }),
+      field("policy_number", "Policy / reference no.", "text", { value: e && e.policy_number }),
+      field("notes", "Notes", "text", { value: e && e.notes }),
+    ], "Add document", e);
     const table = tableHtml(
       "documents",
       [
         { h: "Document", f: (i) => esc(DOC_LABELS[i.doc_type] || i.doc_type) },
-        { h: "Start", f: (i) => esc(i.start_date || "—") },
-        { h: "Expires", f: (i) => esc(i.expiry) },
+        { h: "Start", f: (i) => esc(i.start_date ? fmtDate(i.start_date) : "—") },
+        { h: "Expires", f: (i) => esc(fmtDate(i.expiry)) },
         { h: "Days left", f: (i) => num(daysBetween(i.expiry, today), 0) },
         { h: "Cost", f: (i) => num(i.cost, 2) },
         { h: "Provider", f: (i) => esc(i.provider || "") },
         { h: "Policy", f: (i) => esc(i.policy_number || "") },
         { h: "Notes", f: (i) => esc(i.notes || "") },
       ],
-      this._data.logs.documents
+      this._data.logs.documents,
+      this._editId("documents")
     );
     return `<h2>Documents · ${esc(this._data.config.name)}</h2>
       <div class="tiles">${cards.join("")}</div>
@@ -523,6 +721,7 @@ class CarReportCard extends HTMLElement {
     const form = e.target;
     if (!form.dataset || !form.dataset.service) return;
     e.preventDefault();
+    const editing = form.hasAttribute("data-edit") ? this._edit : null;
     const data = { entry_id: this._entryId };
     // Not `form.elements`: Home Assistant's frontend loads an ElementInternals polyfill that
     // replaces it with a collection whose iterator throws "Method not implemented".
@@ -530,26 +729,37 @@ class CarReportCard extends HTMLElement {
       if (!el.name) continue;
       if (el.type === "checkbox") {
         data[el.name] = el.checked;
-      } else if (el.value === "") {
         continue;
+      }
+      const value = el.value.trim();
+      if (value === "") {
+        if (editing) data[el.name] = null; // clears the field
+      } else if (el.dataset.date !== undefined) {
+        const iso = parseDate(value);
+        if (!iso) {
+          this._setStatus(`"${value}" is not a date. Use ${datePlaceholder()}.`, true);
+          el.focus();
+          return;
+        }
+        data[el.name] = iso;
       } else if (el.type === "number") {
-        data[el.name] = Number(el.value);
+        data[el.name] = Number(value);
       } else {
-        data[el.name] = el.value;
+        data[el.name] = value;
       }
     }
+    if (editing) Object.assign(data, { log: editing.log, item_id: editing.id });
     try {
-      await this._hass.callService("car_report", form.dataset.service, data);
-      this._setStatus("Saved.", false);
+      await this._hass.callService("car_report", editing ? "update_entry" : form.dataset.service, data);
+      if (editing) this._edit = null;
+      this._setStatus(editing ? "Updated." : "Saved.", false);
       await this._load();
     } catch (err) {
       this._setStatus(errMessage(err), true);
     }
   }
 
-  async _onRemove(e) {
-    const btn = e.target.closest("button[data-remove]");
-    if (!btn) return;
+  async _onRemove(btn) {
     if (!window.confirm("Delete this entry?")) return;
     try {
       await this._hass.callService("car_report", "remove_entry", {

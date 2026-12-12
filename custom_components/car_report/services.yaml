@@ -236,9 +236,136 @@ add_document:
       selector:
         text:
 
+update_entry:
+  name: Update entry
+  description: >-
+    Change one entry. Give its log and item id, plus only the fields to change: the same
+    fields as the add action for that log (fuel uses liters, charging kwh, documents
+    expiry_date). An empty value clears an optional field. The entry is checked like a new
+    one, and an odometer must fit between the readings before and after its date. Item ids
+    come from the car_report/data WebSocket command; the dashboard card's ✎ button does
+    this for you.
+  fields:
+    entry_id:
+      name: Car
+      required: true
+      selector:
+        text:
+    log:
+      name: Log
+      required: true
+      selector:
+        select:
+          options:
+            - odometer
+            - fuel
+            - charge
+            - service
+            - documents
+    item_id:
+      name: Item id
+      required: true
+      selector:
+        text:
+    date:
+      name: Date
+      selector:
+        date:
+    odometer:
+      name: Odometer
+      selector:
+        number:
+          min: 0
+          max: 2000000
+          step: 0.1
+          mode: box
+    liters:
+      name: Litres (fuel)
+      selector:
+        number:
+          min: 0.1
+          max: 1000
+          step: 0.01
+          mode: box
+    kwh:
+      name: kWh added (charging)
+      selector:
+        number:
+          min: 0.1
+          max: 1000
+          step: 0.01
+          mode: box
+    cost:
+      name: Cost
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: box
+    full_tank:
+      name: Full tank (fuel)
+      selector:
+        boolean:
+    description:
+      name: Description (service)
+      selector:
+        text:
+    category:
+      name: Category (service)
+      selector:
+        select:
+          options:
+            - service
+            - repair
+            - tyres
+            - inspection
+            - other
+    next_due_date:
+      name: Next due date (service)
+      selector:
+        date:
+    next_due_odometer:
+      name: Next due at odometer (service)
+      selector:
+        number:
+          min: 0
+          max: 2000000
+          step: 0.1
+          mode: box
+    doc_type:
+      name: Document type (documents)
+      selector:
+        select:
+          options:
+            - rca
+            - casco
+            - itp
+            - rovinieta
+    expiry_date:
+      name: Expiry date (documents)
+      selector:
+        date:
+    start_date:
+      name: Start date (documents)
+      selector:
+        date:
+    provider:
+      name: Provider (documents)
+      selector:
+        text:
+    policy_number:
+      name: Policy or reference number (documents)
+      selector:
+        text:
+    notes:
+      name: Notes
+      selector:
+        text:
+
 remove_entry:
   name: Remove entry
-  description: Delete one entry from a log. Use the item id shown in the dashboard card.
+  description: Delete one entry from a log. Item ids come from the car_report/data WebSocket command; the dashboard card's ✕ button does this for you.
   fields:
     entry_id:
       name: Car

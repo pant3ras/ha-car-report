@@ -115,6 +115,64 @@ async def test_remove_entry(hass):
     assert store.data["odometer"] == []
 
 
+async def test_update_entry_changes_fields_and_keeps_id(hass):
+    entry = await _add_car(hass)
+    eid = entry.entry_id
+    await _call(hass, "add_fuel", entry_id=eid, odometer=1000, liters=40, cost=240, date="2026-01-01")
+    await _call(hass, "add_fuel", entry_id=eid, odometer=1500, liters=40, cost=240, date="2026-02-01", notes="x")
+    store = hass.data[DOMAIN][eid]
+    item = store.data["fuel"][1]
+
+    await _call(hass, "update_entry", entry_id=eid, log="fuel", item_id=item["id"], liters=50, notes=None)
+
+    updated = store.data["fuel"][1]
+    assert updated["id"] == item["id"] and updated["created"] == item["created"]
+    assert updated["quantity"] == 50 and updated["cost"] == 240 and updated["date"] == "2026-02-01"
+    assert updated["notes"] == "" and "updated" in updated
+    # 50 L over 500 km
+    assert _state(hass, entry, "fuel_consumption").state == "10.0"
+
+
+async def test_update_entry_checks_like_add(hass):
+    entry = await _add_car(hass)
+    eid = entry.entry_id
+    await _call(hass, "add_odometer", entry_id=eid, odometer=1000, date="2026-01-01")
+    await _call(hass, "add_odometer", entry_id=eid, odometer=2000, date="2026-03-01")
+    store = hass.data[DOMAIN][eid]
+    first = store.data["odometer"][0]["id"]
+
+    # Above the later reading.
+    with pytest.raises(ServiceValidationError):
+        await _call(hass, "update_entry", entry_id=eid, log="odometer", item_id=first, odometer=2500)
+    # A field the log does not have.
+    with pytest.raises(ServiceValidationError):
+        await _call(hass, "update_entry", entry_id=eid, log="odometer", item_id=first, liters=5)
+    # Unknown item.
+    with pytest.raises(ServiceValidationError):
+        await _call(hass, "update_entry", entry_id=eid, log="odometer", item_id="nope", odometer=1100)
+    assert store.data["odometer"][0]["odometer"] == 1000
+
+    await _call(hass, "update_entry", entry_id=eid, log="odometer", item_id=first, odometer=1100, notes="fixed")
+    assert store.data["odometer"][0]["odometer"] == 1100
+    assert store.data["odometer"][0]["notes"] == "fixed"
+
+
+async def test_update_document_expiry(hass):
+    entry = await _add_car(hass)
+    eid = entry.entry_id
+    soon = (dt_util.now().date() + timedelta(days=12)).isoformat()
+    later = (dt_util.now().date() + timedelta(days=200)).isoformat()
+    await _call(hass, "add_document", entry_id=eid, doc_type="rca", expiry_date=soon, provider="A")
+    store = hass.data[DOMAIN][eid]
+    item_id = store.data["documents"][0]["id"]
+
+    await _call(hass, "update_entry", entry_id=eid, log="documents", item_id=item_id, expiry_date=later)
+
+    assert _state(hass, entry, "rca_days_left").state == "200"
+    assert _state(hass, entry, "rca_expiring", platform="binary_sensor").state == "off"
+    assert store.data["documents"][0]["provider"] == "A"
+
+
 async def test_invalid_lead_days_shows_error(hass):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     result = await hass.config_entries.flow.async_configure(

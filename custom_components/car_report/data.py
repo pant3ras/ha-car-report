@@ -45,6 +45,22 @@ class CarStore:
         await self.async_save()
         return item
 
+    def get(self, log: str, item_id: str) -> dict[str, Any] | None:
+        return next((i for i in self.data[log] if i.get("id") == item_id), None)
+
+    async def async_update(self, log: str, item_id: str, fields: dict[str, Any]) -> bool:
+        """Replace an entry's fields, keeping its id, creation time and place in the log."""
+        for index, item in enumerate(self.data[log]):
+            if item.get("id") == item_id:
+                self.data[log][index] = (
+                    {"id": item_id, "created": item.get("created")}
+                    | fields
+                    | {"updated": datetime.now().isoformat(timespec="seconds")}
+                )
+                await self.async_save()
+                return True
+        return False
+
     async def async_remove(self, log: str, item_id: str) -> bool:
         before = len(self.data[log])
         self.data[log] = [i for i in self.data[log] if i.get("id") != item_id]
