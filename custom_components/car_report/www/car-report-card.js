@@ -207,7 +207,8 @@ class CarReportCard extends HTMLElement {
       select.innerHTML = this._cars
         .map((c) => `<option value="${esc(c.entry_id)}" ${c.entry_id === this._entryId ? "selected" : ""}>${esc(c.name)}</option>`)
         .join("");
-      select.style.display = this._cars.length > 1 ? "" : "none";
+      // A card pinned with entry_id shows only that car (one dashboard view per car).
+      select.style.display = this._cars.length > 1 && !this._config.entry_id ? "" : "none";
       if (!this._cars.length) {
         this._setStatus("No cars yet. Add one in Settings → Devices & services → Car Report.", false);
         return;
