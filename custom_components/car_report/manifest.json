@@ -1,0 +1,10 @@
+{
+  "domain": "car_report",
+  "name": "Car Report",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["http", "frontend", "websocket_api", "persistent_notification"],
+  "iot_class": "calculated",
+  "integration_type": "service",
+  "version": "0.1.0"
+}

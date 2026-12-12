@@ -1,0 +1,54 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a car",
+        "description": "Add one car. Run this again to add another car.",
+        "data": {
+          "name": "Car name",
+          "vehicle_type": "Vehicle type",
+          "distance_unit": "Distance unit",
+          "currency": "Currency",
+          "notify_service": "Notify service (optional, e.g. mobile_app_your_phone)",
+          "lead_days": "Reminder lead times in days, comma separated"
+        }
+      }
+    },
+    "error": {
+      "invalid_lead_days": "Use whole numbers from 0 to 365, separated by commas, e.g. 30, 14, 7.",
+      "notify_not_found": "This notify service does not exist. Leave it empty or pick one from the list."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Car settings",
+        "data": {
+          "distance_unit": "Distance unit",
+          "currency": "Currency",
+          "notify_service": "Notify service (optional, e.g. mobile_app_your_phone)",
+          "lead_days": "Reminder lead times in days, comma separated"
+        }
+      }
+    },
+    "error": {
+      "invalid_lead_days": "Use whole numbers from 0 to 365, separated by commas, e.g. 30, 14, 7.",
+      "notify_not_found": "This notify service does not exist. Leave it empty or pick one from the list."
+    }
+  },
+  "selector": {
+    "vehicle_type": {
+      "options": {
+        "fuel": "Petrol, diesel or LPG",
+        "electric": "Electric",
+        "phev": "Plug-in hybrid"
+      }
+    },
+    "distance_unit": {
+      "options": {
+        "km": "Kilometres",
+        "mi": "Miles"
+      }
+    }
+  }
+}

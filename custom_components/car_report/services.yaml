@@ -1,0 +1,273 @@
+add_odometer:
+  name: Add odometer reading
+  description: Record the odometer of a car. Must not be lower than the latest reading.
+  fields:
+    entry_id:
+      name: Car
+      description: Car entry_id (shown by the dashboard card).
+      required: true
+      selector:
+        text:
+    odometer:
+      name: Odometer
+      description: Reading in the car's distance unit.
+      required: true
+      selector:
+        number:
+          min: 0.1
+          max: 2000000
+          step: 0.1
+          mode: box
+    date:
+      name: Date
+      selector:
+        date:
+    notes:
+      name: Notes
+      selector:
+        text:
+
+add_fuel:
+  name: Add fuel fill-up
+  description: Record a refuel. Mark full tank to enable consumption calculation.
+  fields:
+    entry_id:
+      name: Car
+      required: true
+      selector:
+        text:
+    odometer:
+      name: Odometer
+      required: true
+      selector:
+        number:
+          min: 0.1
+          max: 2000000
+          step: 0.1
+          mode: box
+    liters:
+      name: Litres
+      required: true
+      selector:
+        number:
+          min: 0.1
+          max: 1000
+          step: 0.01
+          mode: box
+    cost:
+      name: Total cost
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: box
+    full_tank:
+      name: Full tank
+      default: true
+      selector:
+        boolean:
+    date:
+      name: Date
+      selector:
+        date:
+    notes:
+      name: Notes
+      selector:
+        text:
+
+add_charge:
+  name: Add charging session
+  description: Record an EV charging session (kWh and cost).
+  fields:
+    entry_id:
+      name: Car
+      required: true
+      selector:
+        text:
+    odometer:
+      name: Odometer
+      required: true
+      selector:
+        number:
+          min: 0.1
+          max: 2000000
+          step: 0.1
+          mode: box
+    kwh:
+      name: kWh added
+      required: true
+      selector:
+        number:
+          min: 0.1
+          max: 1000
+          step: 0.01
+          mode: box
+    cost:
+      name: Total cost
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: box
+    date:
+      name: Date
+      selector:
+        date:
+    notes:
+      name: Notes
+      selector:
+        text:
+
+add_service:
+  name: Add service or repair
+  description: Record a service, repair, tyre change, inspection or other work. Optionally set when the next service is due.
+  fields:
+    entry_id:
+      name: Car
+      required: true
+      selector:
+        text:
+    description:
+      name: Description
+      required: true
+      selector:
+        text:
+    category:
+      name: Category
+      default: service
+      selector:
+        select:
+          options:
+            - service
+            - repair
+            - tyres
+            - inspection
+            - other
+    odometer:
+      name: Odometer
+      description: Optional, but needed for next-due-by-distance.
+      selector:
+        number:
+          min: 0
+          max: 2000000
+          step: 0.1
+          mode: box
+    cost:
+      name: Cost
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: box
+    date:
+      name: Date
+      selector:
+        date:
+    next_due_date:
+      name: Next due date
+      selector:
+        date:
+    next_due_odometer:
+      name: Next due at odometer
+      selector:
+        number:
+          min: 0
+          max: 2000000
+          step: 0.1
+          mode: box
+    notes:
+      name: Notes
+      selector:
+        text:
+
+add_document:
+  name: Add document
+  description: Record a valid RCA, Casco, ITP or Rovinieta. The latest expiry date per type is the active one.
+  fields:
+    entry_id:
+      name: Car
+      required: true
+      selector:
+        text:
+    doc_type:
+      name: Document
+      required: true
+      selector:
+        select:
+          options:
+            - rca
+            - casco
+            - itp
+            - rovinieta
+    expiry_date:
+      name: Expiry date
+      required: true
+      selector:
+        date:
+    start_date:
+      name: Start date
+      selector:
+        date:
+    cost:
+      name: Cost
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: box
+    provider:
+      name: Provider
+      selector:
+        text:
+    policy_number:
+      name: Policy or reference number
+      selector:
+        text:
+    notes:
+      name: Notes
+      selector:
+        text:
+
+remove_entry:
+  name: Remove entry
+  description: Delete one entry from a log. Use the item id shown in the dashboard card.
+  fields:
+    entry_id:
+      name: Car
+      required: true
+      selector:
+        text:
+    log:
+      name: Log
+      required: true
+      selector:
+        select:
+          options:
+            - odometer
+            - fuel
+            - charge
+            - service
+            - documents
+    item_id:
+      name: Item id
+      required: true
+      selector:
+        text:
+
+check_reminders:
+  name: Check reminders now
+  description: Check document expiry now and send any reminders that are due. Runs daily at 09:00 automatically.
+  fields:
+    entry_id:
+      name: Car
+      description: Leave empty to check all cars.
+      selector:
+        text:
