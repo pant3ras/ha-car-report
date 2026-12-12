@@ -39,6 +39,16 @@ function errMessage(err) {
   return (err && (err.message || (err.body && err.body.message))) || String(err);
 }
 
+// True when the user has changed a form field from the value it was rendered with.
+function isDirty(el) {
+  if (el.type === "checkbox") return el.checked !== el.defaultChecked;
+  if (el.tagName === "SELECT") {
+    const def = Array.prototype.findIndex.call(el.options, (o) => o.defaultSelected);
+    return el.selectedIndex !== Math.max(def, 0);
+  }
+  return el.value !== el.defaultValue;
+}
+
 function num(value, digits = 2) {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
   return Number(value).toLocaleString(undefined, { maximumFractionDigits: digits });
@@ -99,6 +109,22 @@ class CarReportCard extends HTMLElement {
     this._hass = hass;
     if (!this._root) this._init();
     if (!this._cars && !this._loadingCars) this._loadCars();
+    else this._watch();
+  }
+
+  connectedCallback() {
+    if (!this._onVisible) {
+      this._onVisible = () => {
+        if (document.visibilityState === "visible") this._requestReload();
+      };
+    }
+    document.addEventListener("visibilitychange", this._onVisible);
+    // Shown again after navigating away: the data may have changed meanwhile.
+    if (this._data) this._requestReload();
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("visibilitychange", this._onVisible);
   }
 
   getCardSize() {
@@ -140,6 +166,8 @@ class CarReportCard extends HTMLElement {
         #status { min-height: 1.2em; font-size: 0.9em; margin-bottom: 8px; }
         #status.error { color: var(--error-color); }
         #status.ok { color: var(--success-color, green); }
+        .entry-id { font-size: 0.8em; margin: -8px 0 12px; }
+        .entry-id code { user-select: all; }
       </style>
       <ha-card>
         <div class="wrap">
@@ -194,12 +222,76 @@ class CarReportCard extends HTMLElement {
 
   async _load() {
     if (!this._entryId || !this._hass) return;
+    if (this._loading) {
+      this._loadAgain = true;
+      return;
+    }
+    this._loading = true;
     try {
       this._data = await this._hass.callWS({ type: "car_report/data", entry_id: this._entryId });
+      this._sig = this._signature();
       this._render();
     } catch (err) {
       this._setStatus(errMessage(err), true);
+    } finally {
+      this._loading = false;
+      if (this._loadAgain) {
+        this._loadAgain = false;
+        this._load();
+      }
     }
+  }
+
+  // Auto-refresh: reload when one of this car's entities changes (an entry added on another
+  // device or by an automation, the days-left update after midnight). An entry that changes
+  // no sensor, such as an older document, still needs the refresh button.
+
+  _carEntityIds() {
+    const { entities, devices } = this._hass;
+    if (!entities || !devices) return null;
+    if (this._idsFor === this._entryId && this._idsFrom === entities) return this._ids;
+    this._ids = Object.keys(entities).filter((id) => {
+      const ent = entities[id];
+      const dev = ent.platform === "car_report" && ent.device_id && devices[ent.device_id];
+      return Boolean(dev && (dev.config_entries || []).includes(this._entryId));
+    });
+    this._idsFor = this._entryId;
+    this._idsFrom = entities;
+    return this._ids;
+  }
+
+  _signature() {
+    const ids = this._carEntityIds();
+    if (!ids) return null;
+    return ids.map((id) => `${id}@${(this._hass.states[id] || {}).last_updated || ""}`).join("|");
+  }
+
+  _watch() {
+    if (!this._data) return;
+    const sig = this._signature();
+    if (sig !== null && sig !== this._sig) {
+      this._sig = sig;
+      this._pendingReload = true;
+    }
+    this._maybeReload();
+  }
+
+  _requestReload() {
+    this._pendingReload = true;
+    this._maybeReload();
+  }
+
+  // Never re-render under the user: wait while a form has focus or unsaved input.
+  _maybeReload() {
+    if (!this._pendingReload || !this._data || this._busy()) return;
+    this._pendingReload = false;
+    this._load();
+  }
+
+  _busy() {
+    const active = this._root.activeElement;
+    if (active && active.closest && active.closest("form")) return true;
+    return Array.prototype.some.call(this._root.querySelectorAll("form input, form select"), isDirty);
   }
 
   _tabs() {
@@ -290,6 +382,7 @@ class CarReportCard extends HTMLElement {
     );
 
     return `<h2>${esc(cfg.name)}</h2>
+      <p class="muted entry-id">entry_id <code>${esc(this._data.entry_id)}</code> · for car_report actions in scripts and automations</p>
       <div class="tiles">${tiles.join("")}</div>
       <div class="tiles">${docTiles.join("")}</div>
       ${odometerForm}${odometerTable}`;
@@ -314,6 +407,7 @@ class CarReportCard extends HTMLElement {
         { h: `Cost (${this._currency})`, f: (i) => num(i.cost, 2) },
         { h: `${this._currency}/L`, f: (i) => (i.quantity > 0 ? num(i.cost / i.quantity, 3) : "—") },
         { h: "Full", f: (i) => (i.full ? "✓" : "—") },
+        { h: "Notes", f: (i) => esc(i.notes || "") },
       ],
       this._data.logs.fuel
     );
@@ -343,6 +437,7 @@ class CarReportCard extends HTMLElement {
         { h: "kWh", f: (i) => num(i.quantity, 2) },
         { h: `Cost (${this._currency})`, f: (i) => num(i.cost, 2) },
         { h: `${this._currency}/kWh`, f: (i) => (i.quantity > 0 ? num(i.cost / i.quantity, 3) : "—") },
+        { h: "Notes", f: (i) => esc(i.notes || "") },
       ],
       this._data.logs.charge
     );
@@ -375,6 +470,7 @@ class CarReportCard extends HTMLElement {
         { h: `Odometer (${this._unit})`, f: (i) => (i.odometer == null ? "—" : num(i.odometer, 0)) },
         { h: `Cost (${this._currency})`, f: (i) => num(i.cost, 2) },
         { h: "Next due", f: (i) => esc([i.next_due_date, i.next_due_odometer != null ? num(i.next_due_odometer, 0) + " " + this._unit : null].filter(Boolean).join(" / ") || "—") },
+        { h: "Notes", f: (i) => esc(i.notes || "") },
       ],
       this._data.logs.service
     );
@@ -413,6 +509,7 @@ class CarReportCard extends HTMLElement {
         { h: "Cost", f: (i) => num(i.cost, 2) },
         { h: "Provider", f: (i) => esc(i.provider || "") },
         { h: "Policy", f: (i) => esc(i.policy_number || "") },
+        { h: "Notes", f: (i) => esc(i.notes || "") },
       ],
       this._data.logs.documents
     );
@@ -426,7 +523,9 @@ class CarReportCard extends HTMLElement {
     if (!form.dataset || !form.dataset.service) return;
     e.preventDefault();
     const data = { entry_id: this._entryId };
-    for (const el of form.elements) {
+    // Not `form.elements`: Home Assistant's frontend loads an ElementInternals polyfill that
+    // replaces it with a collection whose iterator throws "Method not implemented".
+    for (const el of form.querySelectorAll("input, select, textarea")) {
       if (!el.name) continue;
       if (el.type === "checkbox") {
         data[el.name] = el.checked;

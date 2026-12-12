@@ -15,6 +15,7 @@ Track several cars in Home Assistant:
 3. *Settings → Devices & services → Add integration → Car Report*. Repeat for each car.
 4. Add the card to a dashboard: *Add card → Car Report* (or YAML `type: custom:car-report-card`).
    Optional: set `entry_id` to pin the card to one car. Without it the card shows a car picker.
+   The card's Overview tab shows each car's `entry_id`, which the services need.
 
 Manual install: copy `custom_components/car_report` into your HA `config/custom_components/` folder and restart.
 
@@ -66,6 +67,7 @@ All take `entry_id` (the car). The dashboard card calls them for you.
 - Documents are entered by hand. No PDF or photo import.
 - Only the latest document of each type counts as active.
 - The card is plain JavaScript and has no unit tests in the browser.
+- The card reloads by itself when one of the car's sensors changes, or when the page is shown again. It waits while you are filling in a form. An entry that changes no sensor (for example an older document) shows after ⟳.
 
 ## Development
 
