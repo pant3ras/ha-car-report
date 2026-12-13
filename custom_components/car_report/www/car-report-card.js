@@ -780,10 +780,185 @@ function tile(label, value, expiring = false, sub = "") {
     `<div class="value">${esc(value)}</div>${sub ? `<div class="label">${esc(sub)}</div>` : ""}</div>`;
 }
 
+/* 360° view from numbered photos, such as a car configurator's turntable frames.
+ *
+ *   type: custom:car-report-spin-card
+ *   frames_url: https://…/{n}/36.jpg   required; {n} is the frame number, from 1
+ *   frames: 36                          how many photos make one full turn
+ *   start: 1                            the frame shown first
+ *   auto_rotate: 12                     seconds per turn until it is touched; 0 = off
+ *   aspect_ratio: "1920 / 720"          the shown crop of each photo (centred)
+ *   background: "#fff"                  behind the photos
+ *
+ * Drag (mouse or finger) or use the arrow keys to turn it. Dragging right shows the
+ * next frame: number the frames the way the car turns when you drag it right.
+ */
+class CarReportSpinCard extends HTMLElement {
+  setConfig(config) {
+    if (!config || typeof config.frames_url !== "string" || !config.frames_url.includes("{n}")) {
+      throw new Error("Set frames_url, with {n} where the frame number goes.");
+    }
+    const frames = Number(config.frames ?? 36);
+    if (!Number.isInteger(frames) || frames < 2) throw new Error("frames must be a whole number, 2 or more.");
+    this._config = {
+      start: 1,
+      auto_rotate: 12,
+      aspect_ratio: "1920 / 720",
+      background: "#fff",
+      ...config,
+      frames,
+    };
+    this._frame = ((Math.round(Number(this._config.start) || 1) - 1) % frames + frames) % frames;
+    this._touched = false;
+    this._stopAuto();
+    this._render();
+  }
+
+  set hass(_hass) {
+    // Nothing live to show.
+  }
+
+  getCardSize() {
+    return 4;
+  }
+
+  connectedCallback() {
+    this._startAuto();
+  }
+
+  disconnectedCallback() {
+    this._stopAuto();
+  }
+
+  _url(index) {
+    return this._config.frames_url.replace("{n}", String(index + 1));
+  }
+
+  _render() {
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    const c = this._config;
+    this.shadowRoot.innerHTML = `
+      <style>
+        ha-card { overflow: hidden; background: ${esc(c.background)}; }
+        .stage { position: relative; aspect-ratio: ${esc(c.aspect_ratio)}; cursor: grab;
+          touch-action: pan-y; user-select: none; -webkit-user-select: none; outline: none; }
+        .stage.dragging { cursor: grabbing; }
+        .stage:focus-visible { box-shadow: inset 0 0 0 2px var(--primary-color); }
+        img { display: block; width: 100%; height: 100%; object-fit: cover;
+          object-position: center; pointer-events: none; }
+        .hint { position: absolute; right: 12px; bottom: 10px; padding: 2px 10px;
+          border-radius: 10px; background: rgba(0, 0, 0, 0.55); color: #fff;
+          font-size: 12px; transition: opacity 0.4s; }
+        .hint.hidden { opacity: 0; }
+        .bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0;
+          background: var(--primary-color); transition: width 0.2s, opacity 0.4s; }
+        .bar.done { opacity: 0; }
+      </style>
+      <ha-card>
+        <div class="stage" tabindex="0" role="img"
+          aria-label="360° view. Drag it, or use the left and right arrow keys, to turn it.">
+          <img alt="" draggable="false">
+          <div class="hint">⟷ drag to turn</div>
+          <div class="bar"></div>
+        </div>
+      </ha-card>`;
+    this._stage = this.shadowRoot.querySelector(".stage");
+    this._img = this.shadowRoot.querySelector("img");
+    this._hint = this.shadowRoot.querySelector(".hint");
+    this._bar = this.shadowRoot.querySelector(".bar");
+    this._img.src = this._url(this._frame);
+    this._preload();
+
+    this._stage.addEventListener("pointerdown", (ev) => this._onDown(ev));
+    this._stage.addEventListener("pointermove", (ev) => this._onMove(ev));
+    this._stage.addEventListener("pointerup", (ev) => this._onUp(ev));
+    this._stage.addEventListener("pointercancel", (ev) => this._onUp(ev));
+    this._stage.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+      ev.preventDefault();
+      this._touch();
+      this._show(this._frame + (ev.key === "ArrowRight" ? 1 : -1));
+    });
+  }
+
+  _preload() {
+    const total = this._config.frames;
+    let done = 0;
+    this._ready = false;
+    // Keep the Image objects so the browser keeps the frames in memory.
+    this._cache = Array.from({ length: total }, (_, i) => {
+      const img = new Image();
+      img.onload = img.onerror = () => {
+        done += 1;
+        this._bar.style.width = `${(done / total) * 100}%`;
+        if (done === total) {
+          this._bar.classList.add("done");
+          this._ready = true;
+          this._startAuto();
+        }
+      };
+      img.src = this._url(i);
+      return img;
+    });
+  }
+
+  _show(index) {
+    const n = this._config.frames;
+    this._frame = ((index % n) + n) % n;
+    this._img.src = this._url(this._frame);
+  }
+
+  _touch() {
+    this._touched = true;
+    this._stopAuto();
+    this._hint.classList.add("hidden");
+  }
+
+  _onDown(ev) {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    this._touch();
+    this._drag = { x: ev.clientX, frame: this._frame, id: ev.pointerId };
+    this._stage.setPointerCapture(ev.pointerId);
+    this._stage.classList.add("dragging");
+  }
+
+  _onMove(ev) {
+    if (!this._drag || ev.pointerId !== this._drag.id) return;
+    // A drag across the whole width turns the car half way round.
+    const perFrame = Math.max(this._stage.clientWidth / (this._config.frames / 2), 4);
+    this._show(this._drag.frame + Math.round((ev.clientX - this._drag.x) / perFrame));
+  }
+
+  _onUp(ev) {
+    if (!this._drag || ev.pointerId !== this._drag.id) return;
+    this._drag = null;
+    this._stage.classList.remove("dragging");
+  }
+
+  _startAuto() {
+    const seconds = Number(this._config && this._config.auto_rotate);
+    if (!this._ready || this._touched || this._timer || !seconds || !this.isConnected) return;
+    this._timer = setInterval(() => this._show(this._frame + 1), (seconds * 1000) / this._config.frames);
+  }
+
+  _stopAuto() {
+    clearInterval(this._timer);
+    this._timer = null;
+  }
+}
+
 customElements.define("car-report-card", CarReportCard);
+customElements.define("car-report-spin-card", CarReportSpinCard);
 window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "car-report-card",
-  name: "Car Report",
-  description: "Fuel or charging, service history, documents and expiry for one car.",
-});
+window.customCards.push(
+  {
+    type: "car-report-card",
+    name: "Car Report",
+    description: "Fuel or charging, service history, documents and expiry for one car.",
+  },
+  {
+    type: "car-report-spin-card",
+    name: "Car Report 360° view",
+    description: "Turn a car round by dragging, from numbered photos such as a configurator's.",
+  },
+);

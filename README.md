@@ -16,6 +16,7 @@ Track several cars in Home Assistant:
 4. Add the card to a dashboard: *Add card → Car Report* (or YAML `type: custom:car-report-card`).
    Optional: set `entry_id` to pin the card to one car, with no car picker; for several cars, use one dashboard view per car. Without `entry_id` the card shows a picker when there is more than one car.
    The card's Overview tab shows each car's `entry_id`, which the services need.
+5. Optional 360° view: `type: custom:car-report-spin-card` turns a car round from numbered photos, such as the turntable frames of a car maker's online configurator. Set `frames_url` with `{n}` where the frame number goes (from 1), plus `frames` (default 36), `start`, `auto_rotate` (seconds per turn, 0 = off), `aspect_ratio` (the crop, default `1920 / 720`) and `background`. Drag it, or use the arrow keys, to turn it. Photos from a car maker's site are theirs: use them on your own dashboard only, and don't add them to this repository.
 
 Manual install: copy `custom_components/car_report` into your HA `config/custom_components/` folder and restart.
 
