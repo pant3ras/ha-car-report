@@ -74,11 +74,23 @@ def build_summary(data: dict[str, Any], distance_unit: str, lead_days: list[int]
             "id": active.get("id"),
         }
 
-    parts = []
+    # Adding a part again records its replacement, so only the latest entry of each name counts
+    # (latest "last replaced" date, then the latest added), as with documents of one type.
+    latest_parts: dict[str, dict[str, Any]] = {}
     for p in data.get("parts", []):
-        replace_by = _parse_date(p.get("replace_by"))
-        if replace_by is None:
+        if not p.get("replace_by"):
             continue
+        name_key = " ".join(str(p.get("name", "")).split()).casefold()
+        current = latest_parts.get(name_key)
+        if current is None or (p.get("date") or "", p.get("created") or "") >= (
+            current.get("date") or "",
+            current.get("created") or "",
+        ):
+            latest_parts[name_key] = p
+
+    parts = []
+    for p in latest_parts.values():
+        replace_by = _parse_date(p["replace_by"])
         days = calc.days_until(replace_by, today)
         parts.append(
             {

@@ -724,6 +724,8 @@ class CarReportCard extends HTMLElement {
     const today = localToday();
     const s = this._data.summary;
     const items = this._data.logs.parts;
+    // Only the latest entry of each part counts; older ones are its earlier replacements.
+    const current = new Set((s.parts || []).map((p) => p.id));
     const e = this._editItem("parts");
     const form = formHtml("add_part", [
       field("name", "Name", "text", { required: true, value: e && e.name, placeholder: "e.g. First-aid kit" }),
@@ -738,7 +740,7 @@ class CarReportCard extends HTMLElement {
         { h: "Name", f: (i) => esc(i.name) },
         { h: "Last replaced", f: (i) => esc(fmtDate(i.date)) },
         { h: "Replace by", f: (i) => esc(fmtDate(i.replace_by)) },
-        { h: "Days left", f: (i) => num(daysBetween(i.replace_by, today), 0) },
+        { h: "Days left", f: (i) => (current.has(i.id) ? num(daysBetween(i.replace_by, today), 0) : "replaced") },
         { h: "Every", f: (i) => (i.replace_after_months ? `${i.replace_after_months} months` : "—") },
         { h: "Notes", f: (i) => esc(i.notes || "") },
       ],
@@ -748,7 +750,7 @@ class CarReportCard extends HTMLElement {
     return `<h2>Replaceable parts · ${esc(this._data.config.name)}</h2>
       <p class="muted">Things replaced after some time, such as a first-aid kit (trusă medicală) or a fire extinguisher (stingător).</p>
       <div class="tiles">
-        ${tile("Parts", String(items.length))}
+        ${tile("Parts", String(current.size))}
         ${tile("To replace soon", String(s.parts_due), s.parts_due > 0)}
       </div>
       ${form}${table}`;

@@ -71,7 +71,7 @@ All take `entry_id` (the car). The dashboard card calls them for you. Item ids f
 - Consumption over miles is shown as L/100 mi (not mpg).
 - Documents are entered by hand. No PDF or photo import.
 - Only the latest document of each type counts as active.
-- A replaceable part is replaced by editing its date (✎) or by adding it again. Its replace-by date is recalculated from the date and months, or kept if you set one.
+- A replaceable part is replaced by editing its date (✎) or by adding it again under the same name. Only the latest entry of each name counts; older ones stay in the table as *replaced*. An edited part's replace-by date is recalculated from the date and months, or kept if you set one.
 - The card is plain JavaScript and has no unit tests in the browser.
 - The card shows and takes dates in the order set in your Home Assistant profile (*Profile → Date format*): dd/mm/yyyy, unless it says month-day-year or year-month-day. 📅 opens the browser's date picker, which uses the browser's own language.
 - The card reloads by itself when one of the car's sensors changes, or when the page is shown again. It waits while you are filling in a form. An entry that changes no sensor (for example an older document) shows after ⟳.

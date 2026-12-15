@@ -190,6 +190,13 @@ async def test_part_replace_by_and_reminders(hass):
         await _call(hass, "check_reminders", entry_id=eid)
         assert persist.call_count == 2
 
+    # Added again (name spaced and cased differently): the new kit replaces the overdue one.
+    today = dt_util.now().date().isoformat()
+    await _call(hass, "add_part", entry_id=eid, name=" trusa  MEDICALĂ ", date=today, replace_after_months=12)
+    assert _state(hass, entry, "parts_due").state == "1"
+    due = _state(hass, entry, "parts_due").attributes["parts"]
+    assert [p["name"] for p in due] == ["Stingător"]
+
 
 async def test_invalid_lead_days_shows_error(hass):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})

@@ -382,7 +382,7 @@ update_entry:
             - itp
             - rovinieta
     expiry_date:
-      name: Expiry date (documents)
+      name: Expiry or replace-by date (documents, parts)
       selector:
         date:
     start_date:
