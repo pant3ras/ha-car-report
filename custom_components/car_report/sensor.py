@@ -106,6 +106,20 @@ def build_descriptions(vehicle_type: str, unit: str, currency: str) -> list[CarS
             icon="mdi:wrench-clock",
             value_fn=lambda s: s["next_service_km"],
         ),
+        CarSensorDescription(
+            key="parts_due",
+            name="Parts to replace soon",
+            state_class=SensorStateClass.MEASUREMENT,
+            icon="mdi:alert-circle-outline",
+            value_fn=lambda s: s["parts_due"],
+            attrs_fn=lambda s: {
+                "parts": [
+                    {"name": p["name"], "replace_by": p["replace_by"], "days_left": p["days_left"]}
+                    for p in s["parts"]
+                    if p["due"]
+                ]
+            },
+        ),
     ]
 
     if has_fuel:

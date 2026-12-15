@@ -74,8 +74,27 @@ def build_summary(data: dict[str, Any], distance_unit: str, lead_days: list[int]
             "id": active.get("id"),
         }
 
+    parts = []
+    for p in data.get("parts", []):
+        replace_by = _parse_date(p.get("replace_by"))
+        if replace_by is None:
+            continue
+        days = calc.days_until(replace_by, today)
+        parts.append(
+            {
+                "id": p.get("id"),
+                "name": p.get("name", ""),
+                "replace_by": p["replace_by"],
+                "days_left": days,
+                "due": calc.reminder_threshold(days, lead_days) is not None,
+            }
+        )
+    parts.sort(key=lambda p: p["days_left"])
+
     return {
         "distance_unit": unit_suffix,
+        "parts": parts,
+        "parts_due": sum(1 for p in parts if p["due"]),
         "odometer": calc.km_to_display(current_km, unit_suffix) if current_km is not None else None,
         "fuel_consumption": calc.consumption_display(fuel_cons.per_100km, unit_suffix),
         "fuel_consumption_unit": f"L/100 {unit_suffix}",

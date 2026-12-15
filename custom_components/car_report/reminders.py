@@ -1,4 +1,4 @@
-"""Document expiry reminders: persistent notification plus an optional notify service."""
+"""Document and part reminders: persistent notification plus an optional notify service."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def car_config(entry: ConfigEntry) -> dict:
 
 
 async def async_check_reminders(hass: HomeAssistant, store: CarStore, today: date | None = None) -> int:
-    """Send one reminder per document per lead-time tier. Returns how many were sent."""
+    """Send one reminder per document or part per lead-time tier. Returns how many were sent."""
     today = today or dt_util.now().date()
     cfg = car_config(store.entry)
     lead_days = cfg.get(CONF_LEAD_DAYS, DEFAULT_LEAD_DAYS)
@@ -40,7 +40,7 @@ async def async_check_reminders(hass: HomeAssistant, store: CarStore, today: dat
     car_name = cfg.get("name", store.entry.title)
 
     summary = build_summary(store.data, unit, lead_days, today)
-    sent = 0
+    due: list[tuple[str, str]] = []  # (reminder key, message)
 
     for doc_type, doc in summary["documents"].items():
         if doc["days_left"] is None:
@@ -48,28 +48,45 @@ async def async_check_reminders(hass: HomeAssistant, store: CarStore, today: dat
         threshold = calc.reminder_threshold(doc["days_left"], lead_days)
         if threshold is None:
             continue
-
         key = f"{doc_type}|{doc['expiry']}|{threshold}"
+        name = DOC_NAMES.get(doc_type, doc_type)
+        due.append((key, _document_message(name, car_name, doc["days_left"], doc["expiry"])))
+
+    for part in summary["parts"]:
+        if not part["due"]:
+            continue
+        threshold = calc.reminder_threshold(part["days_left"], lead_days)
+        key = f"part|{part['id']}|{part['replace_by']}|{threshold}"
+        due.append((key, _part_message(part["name"], car_name, part["days_left"], part["replace_by"])))
+
+    sent = 0
+    for key, message in due:
         if key in store.data["reminders_sent"]:
             continue
-
-        name = DOC_NAMES.get(doc_type, doc_type)
-        if doc["days_left"] < 0:
-            message = f"{name} for {car_name} EXPIRED on {doc['expiry']}."
-        elif doc["days_left"] == 0:
-            message = f"{name} for {car_name} expires TODAY ({doc['expiry']})."
-        else:
-            message = f"{name} for {car_name} expires in {doc['days_left']} days ({doc['expiry']})."
-
         _notify_persistent(hass, store, key, message)
         await _notify_service(hass, cfg, message)
-
         store.data["reminders_sent"].append(key)
         sent += 1
 
     if sent:
         await store.async_save()
     return sent
+
+
+def _document_message(name: str, car: str, days: int, expiry: str) -> str:
+    if days < 0:
+        return f"{name} for {car} EXPIRED on {expiry}."
+    if days == 0:
+        return f"{name} for {car} expires TODAY ({expiry})."
+    return f"{name} for {car} expires in {days} days ({expiry})."
+
+
+def _part_message(name: str, car: str, days: int, replace_by: str) -> str:
+    if days < 0:
+        return f"{name} for {car} is overdue for replacement (due {replace_by})."
+    if days == 0:
+        return f"{name} for {car} must be replaced TODAY ({replace_by})."
+    return f"{name} for {car} must be replaced in {days} days (by {replace_by})."
 
 
 def _notify_persistent(hass: HomeAssistant, store: CarStore, key: str, message: str) -> None:

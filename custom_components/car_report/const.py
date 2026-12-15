@@ -41,7 +41,8 @@ LOG_FUEL = "fuel"
 LOG_CHARGE = "charge"
 LOG_SERVICE = "service"
 LOG_DOCUMENTS = "documents"
-LOGS = [LOG_ODOMETER, LOG_FUEL, LOG_CHARGE, LOG_SERVICE, LOG_DOCUMENTS]
+LOG_PARTS = "parts"  # things replaced after some time, e.g. first-aid kit, fire extinguisher
+LOGS = [LOG_ODOMETER, LOG_FUEL, LOG_CHARGE, LOG_SERVICE, LOG_DOCUMENTS, LOG_PARTS]
 
 SERVICE_CATEGORIES = ["service", "repair", "tyres", "inspection", "other"]
 

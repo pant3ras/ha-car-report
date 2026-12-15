@@ -236,14 +236,52 @@ add_document:
       selector:
         text:
 
+add_part:
+  name: Add replaceable part
+  description: >-
+    Track something replaced after some time, such as a first-aid kit or fire extinguisher.
+    Give a replace-by date, or how many months it lasts (or both; the date wins).
+  fields:
+    entry_id:
+      name: Car
+      required: true
+      selector:
+        text:
+    name:
+      name: Name
+      required: true
+      selector:
+        text:
+    date:
+      name: Last replaced
+      description: Defaults to today.
+      selector:
+        date:
+    expiry_date:
+      name: Replace by
+      selector:
+        date:
+    replace_after_months:
+      name: Or every (months)
+      selector:
+        number:
+          min: 1
+          max: 600
+          step: 1
+          mode: box
+    notes:
+      name: Notes
+      selector:
+        text:
+
 update_entry:
   name: Update entry
   description: >-
     Change one entry. Give its log and item id, plus only the fields to change: the same
-    fields as the add action for that log (fuel uses liters, charging kwh, documents
-    expiry_date). An empty value clears an optional field. The entry is checked like a new
-    one, and an odometer must fit between the readings before and after its date. Item ids
-    come from the car_report/data WebSocket command; the dashboard card's ✎ button does
+    fields as the add action for that log (fuel uses liters, charging kwh, documents and
+    parts expiry_date). An empty value clears an optional field. The entry is checked like a
+    new one, and an odometer must fit between the readings before and after its date. Item
+    ids come from the car_report/data WebSocket command; the dashboard card's ✎ button does
     this for you.
   fields:
     entry_id:
@@ -262,6 +300,7 @@ update_entry:
             - charge
             - service
             - documents
+            - parts
     item_id:
       name: Item id
       required: true
@@ -358,6 +397,18 @@ update_entry:
       name: Policy or reference number (documents)
       selector:
         text:
+    name:
+      name: Name (parts)
+      selector:
+        text:
+    replace_after_months:
+      name: Or every months (parts)
+      selector:
+        number:
+          min: 1
+          max: 600
+          step: 1
+          mode: box
     notes:
       name: Notes
       selector:
@@ -383,6 +434,7 @@ remove_entry:
             - charge
             - service
             - documents
+            - parts
     item_id:
       name: Item id
       required: true

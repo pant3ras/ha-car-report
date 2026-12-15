@@ -486,7 +486,7 @@ class CarReportCard extends HTMLElement {
     const tabs = [["overview", "Overview"]];
     if (v === "fuel" || v === "phev") tabs.push(["fuel", "Fuel"]);
     if (v === "electric" || v === "phev") tabs.push(["charge", "Charging"]);
-    tabs.push(["service", "Service"], ["documents", "Documents"]);
+    tabs.push(["service", "Service"], ["documents", "Documents"], ["parts", "Parts"]);
     return tabs;
   }
 
@@ -508,6 +508,7 @@ class CarReportCard extends HTMLElement {
       charge: () => this._charge(),
       service: () => this._service(),
       documents: () => this._documents(),
+      parts: () => this._parts(),
     }[this._tab]();
     content.innerHTML = html;
   }
@@ -548,6 +549,8 @@ class CarReportCard extends HTMLElement {
           : s.next_service_km !== null ? `at ${num(s.next_service_km, 0)} ${this._unit}` : "—"
       )
     );
+
+    tiles.push(tile("Parts to replace", s.parts_due ? String(s.parts_due) : "none", s.parts_due > 0));
 
     const docTiles = Object.entries(s.documents).map(([key, d]) => {
       const label = DOC_LABELS[key] || key;
@@ -714,6 +717,40 @@ class CarReportCard extends HTMLElement {
     );
     return `<h2>Documents · ${esc(this._data.config.name)}</h2>
       <div class="tiles">${cards.join("")}</div>
+      ${form}${table}`;
+  }
+
+  _parts() {
+    const today = localToday();
+    const s = this._data.summary;
+    const items = this._data.logs.parts;
+    const e = this._editItem("parts");
+    const form = formHtml("add_part", [
+      field("name", "Name", "text", { required: true, value: e && e.name, placeholder: "e.g. First-aid kit" }),
+      field("date", "Last replaced", "date", { required: true, value: e ? e.date : localToday() }),
+      field("expiry_date", "Replace by", "date", { value: e && e.expiry }),
+      field("replace_after_months", "Or every (months)", "number", { min: 1, value: e && e.replace_after_months }),
+      field("notes", "Notes", "text", { value: e && e.notes }),
+    ], "Add part", e);
+    const table = tableHtml(
+      "parts",
+      [
+        { h: "Name", f: (i) => esc(i.name) },
+        { h: "Last replaced", f: (i) => esc(fmtDate(i.date)) },
+        { h: "Replace by", f: (i) => esc(fmtDate(i.replace_by)) },
+        { h: "Days left", f: (i) => num(daysBetween(i.replace_by, today), 0) },
+        { h: "Every", f: (i) => (i.replace_after_months ? `${i.replace_after_months} months` : "—") },
+        { h: "Notes", f: (i) => esc(i.notes || "") },
+      ],
+      items,
+      this._editId("parts")
+    );
+    return `<h2>Replaceable parts · ${esc(this._data.config.name)}</h2>
+      <p class="muted">Things replaced after some time, such as a first-aid kit (trusă medicală) or a fire extinguisher (stingător).</p>
+      <div class="tiles">
+        ${tile("Parts", String(items.length))}
+        ${tile("To replace soon", String(s.parts_due), s.parts_due > 0)}
+      </div>
       ${form}${table}`;
   }
 

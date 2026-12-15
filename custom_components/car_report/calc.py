@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass
 from datetime import date
 from typing import Iterable
@@ -120,6 +121,15 @@ def odometer_bounds(
 
 def days_until(expiry: date, today: date) -> int:
     return (expiry - today).days
+
+
+def add_months(day: date, months: int) -> date:
+    """`day` moved forward by whole months. A day past the month's end becomes its last day."""
+    index = day.month - 1 + months
+    year = day.year + index // 12
+    month = index % 12 + 1
+    last = calendar.monthrange(year, month)[1]
+    return date(year, month, min(day.day, last))
 
 
 def reminder_threshold(days: int, lead_days: Iterable[int]) -> int | None:

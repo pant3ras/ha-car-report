@@ -6,6 +6,7 @@ Track several cars in Home Assistant:
 - **Costs**: fuel, charging and service spending, price per litre / kWh
 - **Service and repair history**: service, repair, tyres, inspection, other, with next-due date or km
 - **Documents**: RCA, Casco, ITP, Rovinieta. Days left, plus reminders before expiry
+- **Replaceable parts**: things replaced after some time, such as a first-aid kit or fire extinguisher. Set a replace-by date or every N months, with reminders before it is due
 - **Dashboard card** to add, edit and delete entries and see history
 
 ## Install (HACS, HA OS)
@@ -37,10 +38,11 @@ Change these later via *Configure* on the car.
 - Checked every day at **09:00** (and once at startup).
 - A reminder is sent once per document and lead-time window. A renewed document (new expiry date) starts a new cycle.
 - Use the `car_report.check_reminders` service to check now.
+- Replaceable parts use the same lead times. A part is due when its replace-by date comes within a lead time, or has passed. Reminders say "must be replaced in N days". Renewing a part (new date) starts a new reminder cycle.
 
 ## Entities per car
 
-- `sensor`: odometer, next service date/distance, service total cost and count, fuel consumption, fuel totals and price, energy consumption, energy totals and price, and *days left* for each of RCA, Casco, ITP, Rovinieta.
+- `sensor`: odometer, next service date/distance, service total cost and count, fuel consumption, fuel totals and price, energy consumption, energy totals and price, *parts to replace soon* (a count; the attributes list the parts), and *days left* for each of RCA, Casco, ITP, Rovinieta.
 - `binary_sensor`: *expiring soon* for each document. On when inside the reminder window or expired. Use these in automations.
 
 ## Services (`car_report`)
@@ -52,7 +54,8 @@ All take `entry_id` (the car). The dashboard card calls them for you. Item ids f
 - `add_charge`: `odometer`, `kwh`, `cost`, optional `date`, `notes`
 - `add_service`: `description`, `category`, optional `odometer`, `cost`, `date`, `next_due_date`, `next_due_odometer`, `notes`
 - `add_document`: `doc_type` (`rca`, `casco`, `itp`, `rovinieta`), `expiry_date`, optional `start_date`, `cost`, `provider`, `policy_number`, `notes`
-- `update_entry`: `log` (`odometer`, `fuel`, `charge`, `service`, `documents`), `item_id`, plus only the fields to change, named as in that log's add service. An empty value clears an optional field. The entry is checked like a new one.
+- `add_part`: `name`, optional `date` (last replaced, default today), `expiry_date` (replace by), `replace_after_months`, `notes`. Give `expiry_date`, `replace_after_months`, or both (the date wins).
+- `update_entry`: `log` (`odometer`, `fuel`, `charge`, `service`, `documents`, `parts`), `item_id`, plus only the fields to change, named as in that log's add service. An empty value clears an optional field. The entry is checked like a new one.
 - `remove_entry`: `log`, `item_id`
 - `check_reminders`: optional `entry_id`
 
@@ -68,6 +71,7 @@ All take `entry_id` (the car). The dashboard card calls them for you. Item ids f
 - Consumption over miles is shown as L/100 mi (not mpg).
 - Documents are entered by hand. No PDF or photo import.
 - Only the latest document of each type counts as active.
+- A replaceable part is replaced by editing its date (✎) or by adding it again. Its replace-by date is recalculated from the date and months, or kept if you set one.
 - The card is plain JavaScript and has no unit tests in the browser.
 - The card shows and takes dates in the order set in your Home Assistant profile (*Profile → Date format*): dd/mm/yyyy, unless it says month-day-year or year-month-day. 📅 opens the browser's date picker, which uses the browser's own language.
 - The card reloads by itself when one of the car's sensors changes, or when the page is shown again. It waits while you are filling in a form. An entry that changes no sensor (for example an older document) shows after ⟳.

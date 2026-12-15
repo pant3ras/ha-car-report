@@ -31,6 +31,7 @@ from .const import (
     LOG_DOCUMENTS,
     LOG_FUEL,
     LOG_ODOMETER,
+    LOG_PARTS,
     LOG_SERVICE,
     LOGS,
     REMINDER_HOUR,
@@ -87,6 +88,7 @@ def _today() -> date:
 _ODOMETER = vol.All(vol.Coerce(float), vol.Range(min=0.1))
 _QUANTITY = vol.All(vol.Coerce(float), vol.Range(min=0.1))
 _POSITIVE = vol.All(vol.Coerce(float), vol.Range(min=0))
+_MONTHS = vol.All(vol.Coerce(int), vol.Range(min=1, max=600))
 
 ENTRY_FIELDS: dict[str, dict[Any, Any]] = {
     LOG_ODOMETER: {
@@ -117,6 +119,13 @@ ENTRY_FIELDS: dict[str, dict[Any, Any]] = {
         vol.Optional("date"): cv.date,
         vol.Optional("next_due_date"): cv.date,
         vol.Optional("next_due_odometer"): _POSITIVE,
+        vol.Optional("notes"): cv.string,
+    },
+    LOG_PARTS: {
+        vol.Required("name"): cv.string,
+        vol.Optional("date"): cv.date,
+        vol.Optional("expiry_date"): cv.date,
+        vol.Optional("replace_after_months"): _MONTHS,
         vol.Optional("notes"): cv.string,
     },
     LOG_DOCUMENTS: {
@@ -200,12 +209,31 @@ def _build_document(store: CarStore, d: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _build_part(store: CarStore, d: dict[str, Any]) -> dict[str, Any]:
+    """Stores the explicit date (if any) and the replace-by date it gives or implies."""
+    day = date.fromisoformat(_day(d))
+    expiry = d.get("expiry_date")
+    months = d.get("replace_after_months")
+    if expiry is None and months is None:
+        raise ServiceValidationError("Give a replace-by date, or how many months the part lasts.")
+    replace_by = expiry if expiry is not None else calc.add_months(day, months)
+    return {
+        "name": d["name"],
+        "date": day.isoformat(),
+        "expiry": expiry.isoformat() if expiry is not None else None,
+        "replace_after_months": months,
+        "replace_by": replace_by.isoformat(),
+        "notes": d.get("notes", ""),
+    }
+
+
 BUILDERS = {
     LOG_ODOMETER: _build_odometer,
     LOG_FUEL: _build_fuel,
     LOG_CHARGE: _build_charge,
     LOG_SERVICE: _build_service,
     LOG_DOCUMENTS: _build_document,
+    LOG_PARTS: _build_part,
 }
 
 
@@ -237,6 +265,12 @@ def _as_input(store: CarStore, log: str, item: dict[str, Any]) -> dict[str, Any]
             "expiry_date": item.get("expiry"),
             "provider": item.get("provider"),
             "policy_number": item.get("policy_number"),
+        }
+    elif log == LOG_PARTS:
+        out |= {
+            "name": item.get("name"),
+            "expiry_date": item.get("expiry"),
+            "replace_after_months": item.get("replace_after_months"),
         }
     names = _field_names(log)
     return {k: v for k, v in out.items() if k in names and v is not None}
@@ -283,6 +317,7 @@ ADD_SERVICES = {
     "add_charge": LOG_CHARGE,
     "add_service": LOG_SERVICE,
     "add_document": LOG_DOCUMENTS,
+    "add_part": LOG_PARTS,
 }
 
 _UPDATE_FIELDS = sorted({name for log in LOGS for name in _field_names(log)})
@@ -416,7 +451,7 @@ async def _ws_data(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
             if out.get("next_due_odometer") is not None:
                 out["next_due_odometer"] = calc.km_to_display(out["next_due_odometer"], suffix)
             items.append(out)
-        sort_key = "expiry" if log == LOG_DOCUMENTS else "date"
+        sort_key = {LOG_DOCUMENTS: "expiry", LOG_PARTS: "replace_by"}.get(log, "date")
         items.sort(key=lambda i: (i.get(sort_key) or "", i.get("created", "")), reverse=True)
         logs[log] = items
 

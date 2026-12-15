@@ -97,6 +97,12 @@ class MiscTests(unittest.TestCase):
         self.assertEqual(calc.odometer_bounds(readings, "2026-03-01", exclude_id="d"), (1600.0, None))
         self.assertEqual(calc.odometer_bounds([], "2026-01-01"), (None, None))
 
+    def test_add_months(self):
+        self.assertEqual(calc.add_months(date(2026, 1, 31), 1), date(2026, 2, 28))
+        self.assertEqual(calc.add_months(date(2026, 3, 15), 12), date(2027, 3, 15))
+        self.assertEqual(calc.add_months(date(2024, 2, 29), 12), date(2025, 2, 28))
+        self.assertEqual(calc.add_months(date(2026, 11, 10), 3), date(2027, 2, 10))
+
     def test_units(self):
         self.assertEqual(calc.km_to_display(160.9344, "mi"), 100.0)
         self.assertEqual(calc.km_to_display(100, "km"), 100.0)

@@ -173,6 +173,24 @@ async def test_update_document_expiry(hass):
     assert store.data["documents"][0]["provider"] == "A"
 
 
+async def test_part_replace_by_and_reminders(hass):
+    entry = await _add_car(hass)
+    eid = entry.entry_id
+    soon = (dt_util.now().date() + timedelta(days=12)).isoformat()
+    await _call(hass, "add_part", entry_id=eid, name="Stingător", expiry_date=soon)
+    # Months from the last replacement: 31 Jan + 1 month is 28 Feb (already past, so due).
+    await _call(hass, "add_part", entry_id=eid, name="Trusa medicală", date="2026-01-31", replace_after_months=1)
+    store = hass.data[DOMAIN][eid]
+    assert store.data["parts"][1]["replace_by"] == "2026-02-28"
+    assert _state(hass, entry, "parts_due").state == "2"
+
+    with patch("custom_components.car_report.reminders._notify_persistent") as persist:
+        await _call(hass, "check_reminders", entry_id=eid)
+        assert persist.call_count == 2
+        await _call(hass, "check_reminders", entry_id=eid)
+        assert persist.call_count == 2
+
+
 async def test_invalid_lead_days_shows_error(hass):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     result = await hass.config_entries.flow.async_configure(
